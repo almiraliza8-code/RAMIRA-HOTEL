@@ -1,0 +1,83 @@
+
+name: Create RAMIRA Admin
+
+on:
+  workflow_dispatch:
+    inputs:
+      admin_password:
+        description: "Password admin sementara"
+        required: true
+        type: string
+
+jobs:
+  create-admin:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma Client
+        run: npx prisma generate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      - name: Create Admin
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ADMIN_PASSWORD: ${{ inputs.admin_password }}
+        run: |
+          node --input-type=module <<'EOF'
+          import argon2 from "argon2";
+          import { PrismaClient } from "./generated/prisma/client.js";
+          import { PrismaMariaDb } from "@prisma/adapter-mariadb";
+
+          const url = new URL(process.env.DATABASE_URL);
+
+          const adapter = new PrismaMariaDb({
+            host: url.hostname,
+            port: Number(url.port || 3306),
+            user: decodeURIComponent(url.username),
+            password: decodeURIComponent(url.password),
+            database: url.pathname.slice(1),
+          });
+
+          const prisma = new PrismaClient({ adapter });
+
+          try {
+            const password_hash = await argon2.hash(
+              process.env.ADMIN_PASSWORD
+            );
+
+            await prisma.users.upsert({
+              where: { username: "admin" },
+              update: {
+                password_hash,
+                email: "admin@ramira.com",
+                full_name: "Administrator RAMIRA",
+                role: "admin",
+                status: "active",
+              },
+              create: {
+                username: "admin",
+                email: "admin@ramira.com",
+                password_hash,
+                full_name: "Administrator RAMIRA",
+                role: "admin",
+                status: "active",
+              },
+            });
+
+            console.log("Admin RAMIRA berhasil dibuat!");
+          } finally {
+            await prisma.$disconnect();
+          }
+          EOF
