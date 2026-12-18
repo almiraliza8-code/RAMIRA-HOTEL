@@ -30,32 +30,34 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
-      - name: Create Admin
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          ADMIN_PASSWORD: ${{ inputs.admin_password }}
+      - name: Create Admin Script
         run: |
-          node --input-type=module <<'EOF'
+          mkdir -p scripts
+          cat > scripts/create-admin-ci.ts <<'EOF'
           import argon2 from "argon2";
-          import { PrismaClient } from "./generated/prisma/client.js";
+          import { PrismaClient } from "../generated/prisma/client";
           import { PrismaMariaDb } from "@prisma/adapter-mariadb";
 
-          const url = new URL(process.env.DATABASE_URL);
+          const databaseUrl = process.env.DATABASE_URL;
+          const adminPassword = process.env.ADMIN_PASSWORD;
+
+          if (!databaseUrl) throw new Error("DATABASE_URL belum diatur");
+          if (!adminPassword) throw new Error("ADMIN_PASSWORD kosong");
+
+          const url = new URL(databaseUrl);
 
           const adapter = new PrismaMariaDb({
             host: url.hostname,
             port: Number(url.port || 3306),
             user: decodeURIComponent(url.username),
             password: decodeURIComponent(url.password),
-            database: url.pathname.slice(1),
+            database: decodeURIComponent(url.pathname.slice(1)),
           });
 
           const prisma = new PrismaClient({ adapter });
 
-          try {
-            const password_hash = await argon2.hash(
-              process.env.ADMIN_PASSWORD
-            );
+          async function main() {
+            const password_hash = await argon2.hash(adminPassword);
 
             await prisma.users.upsert({
               where: { username: "admin" },
@@ -69,15 +71,28 @@ jobs:
               create: {
                 username: "admin",
                 email: "admin@ramira.com",
-                password_hash,
                 full_name: "Administrator RAMIRA",
+                password_hash,
                 role: "admin",
                 status: "active",
               },
             });
 
-            console.log("Admin RAMIRA berhasil dibuat!");
-          } finally {
-            await prisma.$disconnect();
+            console.log("ADMIN RAMIRA BERHASIL DIBUAT!");
           }
+
+          main()
+            .catch((error) => {
+              console.error("GAGAL MEMBUAT ADMIN:", error);
+              process.exitCode = 1;
+            })
+            .finally(async () => {
+              await prisma.$disconnect();
+            });
           EOF
+
+      - name: Run Admin Script
+        run: npx tsx scripts/create-admin-ci.ts
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ADMIN_PASSWORD: ${{ inputs.admin_password }}
