@@ -44,6 +44,10 @@ development and production build scripts generate the client automatically.
 Existing databases must apply `database/migrations/008_hotel_facilities.sql` to
 create the hotel-wide facilities table and insert the initial facility list:
 `npx prisma db execute --file database/migrations/008_hotel_facilities.sql`.
+For Vercel, configure `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, and
+`DB_NAME` as project environment variables for runtime database access.
+Generating the Prisma client during the build does not require database
+credentials.
 
 `GET /api/test-db` checks the database connection. `GET /api/rooms` returns the
 room catalog shown on the visitor pages at `/` and `/rooms`.

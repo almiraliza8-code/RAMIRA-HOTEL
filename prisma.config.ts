@@ -22,12 +22,31 @@ function getDatabaseUrl(): string {
   return connectionUrl.toString();
 }
 
+function getDatasourceUrl(): string | undefined {
+  const hasDatabaseSettings =
+    Boolean(process.env.DB_HOST) &&
+    Boolean(process.env.DB_USER) &&
+    Boolean(process.env.DB_NAME);
+
+  if (!hasDatabaseSettings) {
+    const databaseCommands = new Set(["db", "migrate", "studio"]);
+    if (process.argv.some((argument) => databaseCommands.has(argument))) {
+      requiredEnv("DB_HOST");
+      requiredEnv("DB_USER");
+      requiredEnv("DB_NAME");
+    }
+    return undefined;
+  }
+
+  return getDatabaseUrl();
+}
+
+const datasourceUrl = getDatasourceUrl();
+
 export default defineConfig({
   schema: "prisma/schema.prisma",
   migrations: {
     path: "prisma/migrations",
   },
-  datasource: {
-    url: getDatabaseUrl(),
-  },
+  ...(datasourceUrl ? { datasource: { url: datasourceUrl } } : {}),
 });

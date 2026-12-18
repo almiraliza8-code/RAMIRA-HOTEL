@@ -9,22 +9,39 @@ function requiredEnv(name: string): string {
   return value;
 }
 
-const adapter = new PrismaMariaDb({
-  host: requiredEnv("DB_HOST"),
-  port: Number(process.env.DB_PORT || "3306"),
-  user: requiredEnv("DB_USER"),
-  password: process.env.DB_PASSWORD || "",
-  database: requiredEnv("DB_NAME"),
-  connectionLimit: 10,
-});
-
 const globalForPrisma = globalThis as typeof globalThis & {
   prisma?: PrismaClient;
 };
 
-export const prisma =
-  globalForPrisma.prisma ?? new PrismaClient({ adapter });
+function createPrismaClient() {
+  const adapter = new PrismaMariaDb({
+    host: requiredEnv("DB_HOST"),
+    port: Number(process.env.DB_PORT || "3306"),
+    user: requiredEnv("DB_USER"),
+    password: process.env.DB_PASSWORD || "",
+    database: requiredEnv("DB_NAME"),
+    connectionLimit: 10,
+  });
 
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
+  return new PrismaClient({ adapter });
 }
+
+function getPrismaClient() {
+  if (globalForPrisma.prisma) {
+    return globalForPrisma.prisma;
+  }
+
+  const client = createPrismaClient();
+  if (process.env.NODE_ENV !== "production") {
+    globalForPrisma.prisma = client;
+  }
+  return client;
+}
+
+export const prisma = new Proxy({} as PrismaClient, {
+  get(_target, property) {
+    const client = getPrismaClient();
+    const value = Reflect.get(client, property, client);
+    return typeof value === "function" ? value.bind(client) : value;
+  },
+});
