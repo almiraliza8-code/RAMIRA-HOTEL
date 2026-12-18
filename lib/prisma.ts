@@ -1,11 +1,14 @@
+
 import { PrismaMariaDb } from "@prisma/adapter-mariadb";
 import { PrismaClient } from "@/generated/prisma/client";
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
+
   if (!value) {
-    throw new Error(`Missing ${name}. Set it in .env.local or the environment.`);
+    throw new Error(`Missing environment variable: ${name}`);
   }
+
   return value;
 }
 
@@ -14,13 +17,21 @@ const globalForPrisma = globalThis as typeof globalThis & {
 };
 
 function createPrismaClient() {
+  const databaseUrl = new URL(requiredEnv("DATABASE_URL"));
+
+  if (!["mysql:", "mariadb:"].includes(databaseUrl.protocol)) {
+    throw new Error("DATABASE_URL must use mysql:// or mariadb://");
+  }
+
   const adapter = new PrismaMariaDb({
-    host: requiredEnv("DB_HOST"),
-    port: Number(process.env.DB_PORT || "3306"),
-    user: requiredEnv("DB_USER"),
-    password: process.env.DB_PASSWORD || "",
-    database: requiredEnv("DB_NAME"),
-    connectionLimit: 10,
+    host: databaseUrl.hostname,
+    port: Number(databaseUrl.port || "3306"),
+    user: decodeURIComponent(databaseUrl.username),
+    password: decodeURIComponent(databaseUrl.password),
+    database: decodeURIComponent(
+      databaseUrl.pathname.replace(/^\/+/, "")
+    ),
+    connectionLimit: 5,
   });
 
   return new PrismaClient({ adapter });
@@ -32,9 +43,9 @@ function getPrismaClient() {
   }
 
   const client = createPrismaClient();
-  if (process.env.NODE_ENV !== "production") {
-    globalForPrisma.prisma = client;
-  }
+
+  globalForPrisma.prisma = client;
+
   return client;
 }
 
@@ -42,6 +53,9 @@ export const prisma = new Proxy({} as PrismaClient, {
   get(_target, property) {
     const client = getPrismaClient();
     const value = Reflect.get(client, property, client);
-    return typeof value === "function" ? value.bind(client) : value;
+
+    return typeof value === "function"
+      ? value.bind(client)
+      : value;
   },
 });
